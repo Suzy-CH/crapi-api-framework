@@ -62,7 +62,7 @@ on:
 
 ```yaml
 - name: Checkout crAPI (pinned)
-  uses: actions/checkout@v4
+  uses: actions/checkout@v7
   with:
     repository: OWASP/crAPI
     ref: b5fc307f3e5f875809b095b771108ef342a33724
@@ -140,7 +140,7 @@ on:
       -o reports/allure-report --clean
 
 - name: Upload Allure report
-  uses: actions/upload-artifact@v4
+  uses: actions/upload-artifact@v7
   with:
     name: allure-report
     path: |
@@ -221,16 +221,16 @@ env:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: allure-report
           path: report
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: report/allure-report
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 ```
 
 然后在仓库 **Settings → Pages** 把 Source 设为 GitHub Actions,每次 main 分支跑完就能在线看报告。
@@ -246,6 +246,9 @@ env:
 | 安全组一直红 | 靶场漏洞本来就存在 | `continue-on-error`;修复漏洞后同步改用例期望 |
 | CI 里 Excel 读不到 | 文件没提交或路径不对 | 确认 `data/cases.xlsx` 在仓库里,配置用相对根目录 |
 | 忘记密码用例失败 | MailHog 未启动或邮件延迟 | identity 依赖 mailhog,先确认容器 healthy;提取器有 10 秒轮询 |
+| Security 步骤显示红色 `exit code 1`,但 job 是绿色 | 安全组是预期失败,`continue-on-error: true` | 正常现象;去 Allure 报告里看 8 条失败,不是流水线坏了 |
+| Annotations 提示 `Node.js 20 is deprecated` | action 主版本过旧,被强制跑在 Node 24 | 升级到 `checkout@v7`、`setup-python@v7`、`upload-artifact@v7`、`setup-java@v6` |
+| `setup-java@v4 is deprecated` | 旧主版本 | 改为 `actions/setup-java@v6` |
 
 ## 8. 其他 CI 平台怎么迁移
 

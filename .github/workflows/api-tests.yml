@@ -28,10 +28,10 @@ jobs:
 
     steps:
       - name: Checkout test framework
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           # 与本机 venv 保持一致;若 runner 暂不支持 3.14,改为 3.13
           python-version: "3.14"
@@ -41,7 +41,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Checkout crAPI (pinned)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: OWASP/crAPI
           # 与本机部署一致的提交;升级靶场时同步修改
@@ -87,7 +87,7 @@ jobs:
 
       - name: Setup Java (for Allure)
         if: always()
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -110,7 +110,7 @@ jobs:
 
       - name: Upload Allure report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-report
           path: |
