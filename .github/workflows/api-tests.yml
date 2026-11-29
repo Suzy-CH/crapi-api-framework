@@ -1,0 +1,124 @@
+name: API Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 每天 UTC 18:00(北京时间次日 02:00)跑一次
+    - cron: "0 18 * * *"
+
+concurrency:
+  group: api-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CRAPI_BASE_URL: http://localhost:8888
+  CRAPI_MAILHOG_URL: http://localhost:8025
+  CRAPI_AUTH_EMAIL: test@example.com
+  CRAPI_AUTH_PASSWORD: Test!123
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout test framework
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          # 与本机 venv 保持一致;若 runner 暂不支持 3.14,改为 3.13
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Checkout crAPI (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: OWASP/crAPI
+          # 与本机部署一致的提交;升级靶场时同步修改
+          ref: b5fc307f3e5f875809b095b771108ef342a33724
+          path: crAPI
+
+      - name: Start crAPI + MailHog
+        run: |
+          cd crAPI/deploy/docker
+          LISTEN_IP=0.0.0.0 TLS_ENABLED=false \
+            docker compose -f docker-compose.yml --compatibility up -d
+
+      - name: Wait for crAPI
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              -X POST "$CRAPI_BASE_URL/identity/api/auth/login" \
+              -H 'Content-Type: application/json' \
+              -d "{\"email\":\"$CRAPI_AUTH_EMAIL\",\"password\":\"$CRAPI_AUTH_PASSWORD\"}")
+            if [ "$code" = "200" ]; then
+              echo "crAPI is ready"
+              exit 0
+            fi
+            echo "waiting for crAPI... attempt=$i http=$code"
+            sleep 5
+          done
+          echo "crAPI did not become ready"
+          docker compose -f crAPI/deploy/docker/docker-compose.yml logs --tail=100 || true
+          exit 1
+
+      - name: Functional tests (gate)
+        # 功能组必须全绿;它通过才说明环境和基础用例可信
+        run: |
+          pytest -m "not security" \
+            -o addopts="--alluredir=reports/allure-functional --clean-alluredir"
+
+      - name: Security tests (findings allowed)
+        # crAPI 是故意留漏洞的靶场,安全组失败是预期发现,不阻断流水线
+        continue-on-error: true
+        run: |
+          pytest -m security \
+            -o addopts="--alluredir=reports/allure-security --clean-alluredir"
+
+      - name: Setup Java (for Allure)
+        if: always()
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Allure CLI
+        if: always()
+        run: |
+          ALLURE_VERSION=2.46.2
+          curl -sSL -o allure.tgz \
+            "https://github.com/allure-framework/allure2/releases/download/${ALLURE_VERSION}/allure-${ALLURE_VERSION}.tgz"
+          tar -xzf allure.tgz
+          echo "$PWD/allure-${ALLURE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Allure report (merge both groups)
+        if: always()
+        run: |
+          mkdir -p reports/allure-functional reports/allure-security
+          allure generate reports/allure-functional reports/allure-security \
+            -o reports/allure-report --clean
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: |
+            reports/allure-report
+            reports/allure-functional
+            reports/allure-security
+          retention-days: 14
+
+      - name: Stop crAPI
+        if: always()
+        run: docker compose -f crAPI/deploy/docker/docker-compose.yml down -v || true

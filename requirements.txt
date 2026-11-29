@@ -1,0 +1,9 @@
+requests
+pytest
+allure-pytest
+loguru
+jsonschema
+openpyxl
+jinja2
+jsonpath
+pytest-rerunfailures
