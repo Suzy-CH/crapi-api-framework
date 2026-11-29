@@ -205,14 +205,22 @@ env:
 - 如果以后测的是公司环境,**账号密码必须放 GitHub Secrets**,用 `${{ secrets.XXX }}` 引用,不要写进仓库。
 - `config/settings.py` 已经支持环境变量覆盖,所以 CI 不需要改代码。
 
-## 6. 可选:把报告发布到 GitHub Pages
+## 6. CD:把测试报告发布到 GitHub Pages
 
-在同一个 workflow 里追加一个 job:
+先明确这个项目的 CD 指什么:
+
+| 说法 | 是否适用 |
+|---|---|
+| 每次 main 分支测试通过后,自动发布最新 Allure 报告,随时在线可看 | ✅ 已实现 |
+| 自动合并代码、自动上线 crAPI | ❌ 不属于测试项目的 CD |
+| 把测试框架打成镜像推到镜像仓库 | ⏳ 可选,见 6.3 |
+
+工作流里已经加了 `pages` job:
 
 ```yaml
   pages:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -233,7 +241,35 @@ env:
         uses: actions/deploy-pages@v5
 ```
 
-然后在仓库 **Settings → Pages** 把 Source 设为 GitHub Actions,每次 main 分支跑完就能在线看报告。
+### 6.1 行为说明
+
+- `needs: test`:功能组失败时直接跳过,不发布过期报告
+- `if: github.ref == 'refs/heads/main'`:PR 只跑测试,不部署
+- 安全组失败**不会**阻止发布:因为 `continue-on-error`,test job 仍是成功;报告里会包含 8 条漏洞
+- 发布地址:`https://<用户名>.github.io/<仓库名>/`
+
+### 6.2 一次性配置
+
+1. 仓库 **Settings → Pages**
+2. **Source** 选 **GitHub Actions**
+3. 推一次 main 分支,等 `pages` job 变绿
+
+注意:私有仓库使用 GitHub Pages 需要 GitHub Pro/Team/Enterprise;公开仓库免费。
+
+### 6.3 更进一步的 CD(可选)
+
+如果想把测试框架本身交付出去,可以增加一个 `package` job:
+
+```yaml
+- name: Login to GHCR
+  uses: docker/login-action@v3
+  with:
+    registry: ghcr.io
+    username: ${{ github.actor }}
+    password: ${{ secrets.GITHUB_TOKEN }}
+```
+
+再用 `docker/build-push-action` 构建并推送测试镜像。镜像里只包含框架和依赖,运行时仍然需要目标环境(crAPI),所以它是"测试执行器交付",不是"被测系统部署"。
 
 ## 7. 常见问题
 
